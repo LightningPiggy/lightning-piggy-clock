@@ -38,3 +38,13 @@ Describe the change and which checks you ran. Include screenshots from the emula
 ## Releases
 
 CI runs on pull requests, pushes to main and version tags. It checks formatting, tests, documentation, secrets and cross-compilation, then builds a downloadable package with a SHA-256 checksum. Maintainers can publish a GitHub release by pushing a tag matching the manifest version, such as `v1.2.0`, from a tested main commit. The release job uses the package from that workflow run.
+
+### BadgeHub
+
+The release job calls the [BadgeHub workflow](.github/workflows/badgehub.yml) after GitHub publishes a stable version. It downloads the MPK and checksum from that release, checks the package ID and version, and publishes the MPK and its icon for `mpos_api_0`. It verifies the public version and package digest. A store failure leaves the GitHub release available.
+
+For first-time setup, register `com.lightningpiggy.clock` as a Utility project on BadgeHub and save its project API token in the GitHub Actions repository secret `BADGEHUB_API_TOKEN`. Use a dedicated project. The workflow manages the draft metadata, `Piggy-Clock.mpk` and `icon_64x64.png`. It stops if other draft files need review.
+
+To publish an existing release or retry after fixing a token, open **Actions → BadgeHub → Run workflow** on **main**. The default dry run checks the latest stable download without contacting BadgeHub. Clear the verification-only checkbox to publish. Repeating the same verified release skips the upload. A version already published with a different package requires a new release.
+
+The curated [MicroPythonOS catalogue](https://github.com/MicroPythonOS/apps) is separate. Its maintainers review the index, icon and MPK in a pull request.

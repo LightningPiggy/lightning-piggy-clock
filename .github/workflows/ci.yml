@@ -96,3 +96,12 @@ jobs:
           gh release create "$GITHUB_REF_NAME" Piggy-Clock.mpk SHA256SUMS \
             --repo "$GITHUB_REPOSITORY" --verify-tag --title "Piggy Clock $GITHUB_REF_NAME" \
             --notes "For the 800 × 480 ESP32-P4 running MicroPythonOS 0.25.0. Leave Piggy Clock open for the alarm to ring. Sound previews and audible alarms use the Lightning Piggy wallet app's sound files. [Installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#install)"
+
+  badgehub:
+    name: Publish to BadgeHub
+    needs: release
+    uses: ./.github/workflows/badgehub.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets:
+      BADGEHUB_API_TOKEN: ${{ secrets.BADGEHUB_API_TOKEN }}

@@ -1,0 +1,51 @@
+name: BadgeHub
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      BADGEHUB_API_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Verify the latest release without uploading
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: piggy-clock-badgehub
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'LightningPiggy/lightning-piggy-clock' && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch the latest stable GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_TAG: ${{ inputs.tag }}
+        run: |
+          tag=$(gh release view --json tagName --jq .tagName)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ -z "$EXPECTED_TAG" || "$EXPECTED_TAG" == "$tag" ]]
+          gh release download "$tag" -p Piggy-Clock.mpk -p SHA256SUMS -D release
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Verify the release package
+        run: python3 scripts/badgehub.py "$TAG" --dry-run
+      - name: Publish and verify the store listing
+        if: ${{ !inputs.dry_run }}
+        env:
+          BADGEHUB_API_TOKEN: ${{ secrets.BADGEHUB_API_TOKEN }}
+        run: python3 scripts/badgehub.py "$TAG"

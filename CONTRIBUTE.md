@@ -14,6 +14,7 @@ ruff check .
 ruff format --check .
 python -m unittest discover -s tests -v
 mpy-cross -O3 -march=rv32imc -o clock.mpy app/assets/piggy_clock.py
+mpy-cross -O3 -march=rv32imc -o blocks.mpy app/assets/piggy_blocks.py
 python package.py
 ```
 
@@ -21,8 +22,11 @@ The Python tests simulate the clock, touchscreen and audio APIs. Cross-compilati
 
 Rebuild the transparent pink wallet shortcut with `rsvg-convert docs/images/wallet.svg -o app/res/lightning-piggy.png`. Keep the 24 × 24 canvas and the full button tap area.
 
+Run `python scripts/banner.py` to rebuild the README banner from the fixed-width block lettering. Its SVG paths keep the rows aligned across mobile and desktop fonts.
+
 ## Test a change
 
+- **Blockclock** — check a fresh snapshot, streamed updates, offline recovery and a seven-digit height. Switch to Classic and confirm the stream closes.
 - **Display** — check the full clock face and settings at 800 × 480, including 12-hour time and dim mode.
 - **Alarm** — set an alarm a minute ahead, preview at low volume and leave the clock open. Check the repeat, snooze, dismiss and silent fallback.
 - **Time zones** — use simulated times and synthetic network identifiers. Cover daylight saving changes and reconnecting after losing Wi-Fi.

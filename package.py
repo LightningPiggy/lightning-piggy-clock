@@ -9,8 +9,15 @@ APP = ROOT / "app"
 FILES = (
     "MANIFEST.JSON",
     "assets/piggy_clock.py",
+    "assets/piggy_blocks.py",
+    "res/sectigo-r46.der",
     "icon_64x64.png",
     "res/lightning-piggy.png",
+    "res/box.png",
+    "res/clock.png",
+    "res/eye.png",
+    "res/eye-off.png",
+    "res/settings.png",
 )
 
 

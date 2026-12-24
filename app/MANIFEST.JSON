@@ -1,10 +1,10 @@
 {
   "name": "Piggy Clock",
   "publisher": "Lightning Piggy",
-  "short_description": "A large LED bedside clock and daily alarm.",
+  "short_description": "An LED alarm clock with optional Bitcoin block height.",
   "long_description": "A seven-segment bedside display with selectable colours, dim mode and four alarm sounds. Keep the clock open for the alarm to ring.",
   "fullname": "com.lightningpiggy.clock",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "category": "utility",
   "activities": [
     {

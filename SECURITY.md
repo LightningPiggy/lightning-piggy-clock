@@ -14,6 +14,12 @@ The clock saves display preferences, alarm settings and the last alarm event in 
 
 The clock uses the system time. It does not send network names to a location service. Its wallet shortcut launches a separate app. The clock requires no wallet credentials and reads only the selected sound file for audio playback.
 
+## Optional Bitcoin data
+
+Classic is the default. Selecting Blockclock starts a TLS connection to mempool.space for public block heights and projected block summaries. The service can see your IP address. The requests contain no wallet addresses, account identifiers or Wi-Fi names. The client verifies the server certificate using the bundled Sectigo R46 root. A change to the server’s certificate chain may require an app update.
+
+Switch back to Classic or leave the clock to stop the feed. The figures are third-party estimates for display. Verify payments independently in your wallet.
+
 ## Downloads
 
 Use the release linked from this repository. Compare the package against the published SHA-256 checksum before installing. The checksum helps detect an incomplete or changed download. Only install software from a source you trust.

@@ -46,8 +46,52 @@ class Prefs(dict):
 
 
 class ClockTest(unittest.TestCase):
+    def test_blockclock_both_modes_and_alarm(self):
+        self.c.feed.poll = Mock()
+        self.c.onResume(None)
+        self.c.feed.poll.assert_not_called()
+        self.c.toggle_mode(None)
+        self.assertTrue(self.prefs["blocks"])
+        self.assertEqual(len(self.c.shortcuts), 4)
+        self.c.feed.apply_message(
+            {
+                "blocks": [{"height": 999999}],
+                "mempool-blocks": [{"nTx": 1200, "blockVSize": 996000, "medianFee": 1.2}],
+            }
+        )
+        self.c.tick(None)
+        self.c.block_face.next.set_text.assert_called_with("Next #1000000")
+        for _ in range(36):
+            self.c.animate(None)
+        self.assertTrue(self.c.block_face.layout)
+        self.c.cfg.update(enabled=1, volume=0)
+        self.c.tick(None)
+        self.assertIsNotNone(self.c.ring_at)
+        self.assertIsNone(self.c.motion)
+        self.c.snooze_alarm(None)
+        self.c.tick(None)
+        self.assertIsNotNone(self.c.motion)
+        self.c.alarm_button(None)
+        self.assertIsNone(self.c.snooze)
+        self.c.feed.task = task = Mock()
+        self.c.toggle_mode(None)
+        task.cancel.assert_called_once()
+        self.assertFalse(self.prefs["blocks"])
+        self.assertIsNone(self.c.motion)
+        self.c.onPause(None)
+
+    def test_blockclock_offline_and_unsynced(self):
+        mpos.TimeZone.time_is_set.return_value = False
+        self.c.feed.poll = Mock()
+        self.c.toggle_mode(None)
+        self.c.feed.poll.assert_not_called()
+        self.c.block_face.date.set_text.assert_called_with("Syncing time")
+        self.c.toggle_mode(None)
+        self.assertEqual(self.c.display.last, [10] * 6)
+
     def setUp(self):
         mpos.reset_mock()
+        pc.lv.label.side_effect = lambda *args: Mock()
         self.prefs = Prefs()
         mpos.SharedPreferences.return_value = self.prefs
         mpos.TimeZone.time_is_set.return_value = True

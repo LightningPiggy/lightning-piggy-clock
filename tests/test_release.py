@@ -33,8 +33,15 @@ class ReleaseTests(unittest.TestCase):
                         "",
                         "MANIFEST.JSON",
                         "assets/piggy_clock.py",
+                        "assets/piggy_blocks.py",
+                        "res/sectigo-r46.der",
                         "icon_64x64.png",
                         "res/lightning-piggy.png",
+                        "res/box.png",
+                        "res/clock.png",
+                        "res/eye.png",
+                        "res/eye-off.png",
+                        "res/settings.png",
                         "NOTICE.txt",
                     )
                 ],
@@ -69,6 +76,11 @@ class ReleaseTests(unittest.TestCase):
             ("app/icon_64x64.png", (64, 64)),
             ("app/res/lightning-piggy.png", (24, 24)),
             ("docs/images/face.png", (800, 480)),
+            ("docs/images/blockclock.png", (800, 480)),
+            ("docs/images/piglet-blockclock.png", (320, 240)),
+            ("docs/images/piglet-classic.png", (320, 240)),
+            ("docs/images/piglet-dim.png", (320, 240)),
+            ("docs/images/piglet-million.png", (320, 240)),
             ("docs/images/settings.png", (800, 480)),
             ("docs/images/alarm.png", (800, 480)),
         ):
@@ -78,8 +90,13 @@ class ReleaseTests(unittest.TestCase):
             if file == "app/res/lightning-piggy.png":
                 self.assertEqual(data[25], 6)  # PNG truecolour with alpha
 
+    def test_banner_uses_fixed_shapes(self):
+        svg = (ROOT / "docs/images/logo.svg").read_text(encoding="utf-8")
+        self.assertNotIn("<text", svg)
+        self.assertIn("<path", svg)
+
     def test_public_links(self):
-        # Only known public hosts belong in docs. The clock has no remote endpoint.
+        # Only the opt-in Bitcoin feed may contact a public endpoint.
         for path in [
             *ROOT.glob("*.md"),
             *ROOT.glob("docs/**/*.svg"),
@@ -89,8 +106,8 @@ class ReleaseTests(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             hosts = re.findall(r"[\w+.-]+://([^/\s)\"]+)", text)
             allowed = (
-                {"github.com", "docs.micropython.org", "www.w3.org"}
+                {"github.com", "docs.micropython.org", "www.w3.org", "mempool.space"}
                 if "app" not in path.relative_to(ROOT).parts
-                else set()
+                else ({"mempool.space"} if path.name == "piggy_blocks.py" else set())
             )
             self.assertTrue(set(hosts) <= allowed, f"Unexpected host in {path.name}")

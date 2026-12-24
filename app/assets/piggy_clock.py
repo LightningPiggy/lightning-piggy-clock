@@ -5,6 +5,7 @@ import os
 import lvgl as lv
 from mpos import Activity, AudioManager, SharedPreferences, TimeZone
 from mpos import time as clock
+from piggy_blocks import BlockFeed, mosaic
 
 APP = "com.lightningpiggy.clock"
 SOUND_DIR = "/apps/com.lightningpiggy.displaywallet/res/sounds/"
@@ -54,6 +55,7 @@ OPTIONS = (
     ("volume", 60, 101),
     ("sound", 0, len(SOUNDS)),
     ("zone", 0, len(ZONES)),
+    ("blocks", 0, 2),
 )
 SNOOZE_MS = 5 * 60000
 
@@ -86,21 +88,22 @@ def pixel(c):
     return bytes((val & 255, val >> 8))
 
 
-def digit_buffer(n, small, colour, dim):
+def digit_buffer(n, small, colour, dim, geometry=None):
     # Hexagonal bar ends and a slight forward lean give the face its vintage
     # LED shape. Each glow pass is scanline-filled, with no per-pixel loop.
-    w, h, radius, lean, pad = (58, 106, 4, 6, 4) if small else (142, 254, 11, 14, 8)
+    w, h, radius, lean, pad = geometry or ((58, 106, 4, 6, 4) if small else (142, 254, 11, 14, 8))
     buf = bytearray(w * h * 2)
     a, b = pad + radius, w - pad - radius - lean
     top, mid, bottom = a, h // 2, h - a
+    gap = 1 if h < 80 else 3
     bars = (
-        (a + 3, top, b - 3, top),
-        (b, top + 3, b, mid - 3),
-        (b, mid + 3, b, bottom - 3),
-        (a + 3, bottom, b - 3, bottom),
-        (a, mid + 3, a, bottom - 3),
-        (a, top + 3, a, mid - 3),
-        (a + 3, mid, b - 3, mid),
+        (a + gap, top, b - gap, top),
+        (b, top + gap, b, mid - gap),
+        (b, mid + gap, b, bottom - gap),
+        (a + gap, bottom, b - gap, bottom),
+        (a, mid + gap, a, bottom - gap),
+        (a, top + gap, a, mid - gap),
+        (a + gap, mid, b - gap, mid),
     )
     mask = MASKS[n]
     # Paint the glow first so it never obscures the narrow segment joints.
@@ -135,6 +138,22 @@ def digit_buffer(n, small, colour, dim):
     return w, h, buf
 
 
+def descriptor(w, h, buf):
+    return lv.image_dsc_t(
+        {
+            "header": {
+                "magic": lv.IMAGE_HEADER_MAGIC,
+                "w": w,
+                "h": h,
+                "stride": w * 2,
+                "cf": lv.COLOR_FORMAT.RGB565,
+            },
+            "data_size": len(buf),
+            "data": buf,
+        }
+    )
+
+
 class Display:
     def __init__(self, parent):
         self.cache = {}
@@ -162,19 +181,7 @@ class Display:
             key = (n, i >= 4)
             if key not in self.cache:
                 w, h, buf = digit_buffer(n, i >= 4, colour, dim)
-                desc = lv.image_dsc_t(
-                    {
-                        "header": {
-                            "magic": lv.IMAGE_HEADER_MAGIC,
-                            "w": w,
-                            "h": h,
-                            "stride": w * 2,
-                            "cf": lv.COLOR_FORMAT.RGB565,
-                        },
-                        "data_size": len(buf),
-                        "data": buf,
-                    }
-                )
+                desc = descriptor(w, h, buf)
                 self.cache[key] = (desc, buf)
             self.images[i].set_src(self.cache[key][0])
             self.last[i] = n
@@ -248,6 +255,182 @@ def daily_key(now, settings):
     return "%04d%02d%02d-%02d%02d" % (now[0], now[1], now[2], h, m)
 
 
+class BlockFace:
+    """The height is confirmed. Only the coloured block is a projection."""
+
+    def __init__(self, parent):
+        self.panel = box(parent, 0, 0, 800, 380, BG)
+        p = self.panel
+        self.time_digits = [lv.image(p) for _ in range(4)]
+        for im, x in zip(self.time_digits, (30, 65, 112, 147)):
+            im.set_pos(x, 21)
+        self.time_dots = [box(p, 103, y, 6, 6, BG, 3) for y in (39, 60)]
+        self.minute_key = None
+        self.time_cache = {}
+        self.period = label(p, 187, 54, "", 16)
+        self.date = label(p, 246, 40, "", 20)
+        self.title = label(p, 34, 113, "BLOCK HEIGHT", 18)
+        self.state = label(p, 190, 115, "", 16)
+        self.next = label(p, 0, 0, "", 18)
+        self.detail = label(p, 34, 323, "", 20)
+        self.symbols = [lv.image(p) for _ in range(7)]
+        self.cache = {}
+        self.last = self.style = None
+        self.tiles = []
+        self.cell = 19
+        side = 14 * self.cell
+        self.grid = box(p, 499, 98, side, side, BG, 4)
+        self.frame = 0
+        self.layout = []
+        self.key = None
+
+    def draw_height(self, value, col, dim):
+        if self.last == (value, col, dim):
+            return
+        self.last = value, col, dim
+        digits = str(value) if value is not None else "------"
+        step = 62 if len(digits) == 7 else 72
+        theme = (col, dim, step)
+        if self.style != theme:
+            self.style = theme
+            _old = self.cache
+            self.cache = {}
+        for j, im in enumerate(self.symbols):
+            show(im, j < len(digits))
+            if j >= len(digits):
+                im.set_src(None)
+                continue
+            n = 10 if digits[j] == "-" else int(digits[j])
+            if n not in self.cache:
+                w, h, buf = digit_buffer(n, True, col, dim, (step - 1, 145, 6, 8, 4))
+                self.cache[n] = descriptor(w, h, buf), buf
+            im.set_pos(29 + j * step, 152)
+            im.set_src(self.cache[n][0])
+
+    def update(self, feed, now, c):
+        dim = c["dim"]
+        base = COLOURS[c["colour"]][1]
+        col = shade(base, 35 if dim else 100)
+        white = shade(TEXT, 35 if dim else 100)
+        muted = shade(GREY, 35 if dim else 100)
+        key = (now[:5] if now else None, col, c["twelve"])
+        if self.minute_key != key:
+            if not self.minute_key or self.minute_key[1] != col:
+                _old = self.time_cache
+                self.time_cache = {}
+            self.minute_key = key
+            if now:
+                h, ap = hour_display(now[3], c["twelve"])
+                digits = (h // 10, h % 10, now[4] // 10, now[4] % 10)
+                self.period.set_text(ap)
+                self.date.set_text("%s   %02d %s" % (DAYS[now[6]], now[2], MONTHS[now[1] - 1][:3]))
+            else:
+                digits = (10,) * 4
+                self.period.set_text("")
+                self.date.set_text("Syncing time")
+            for im, n in zip(self.time_digits, digits):
+                if n not in self.time_cache:
+                    w, h, buf = digit_buffer(n, True, base, dim, (35, 63, 3, 3, 4))
+                    self.time_cache[n] = descriptor(w, h, buf), buf
+                im.set_src(self.time_cache[n][0])
+            for dot in self.time_dots:
+                paint(dot, col)
+
+        signature = (feed.height, feed.projection, feed.status, col)
+        if signature == self.key:
+            return
+        new_block = self.key is None or self.key[0] != feed.height or self.key[1] is None
+        same_projection = (
+            not new_block
+            and feed.projection is not None
+            and self.key[3] == col
+            and self.key[1][0] == feed.projection[0]
+            and self.key[1][1] // 1000 == feed.projection[1] // 1000
+        )
+        self.key = signature
+        self.draw_height(feed.height, base, dim)
+        for t, ink in (
+            (self.period, col),
+            (self.date, muted),
+            (self.title, white),
+            (self.next, col),
+            (self.detail, white),
+            (self.state, col if feed.status == "Live" else muted),
+        ):
+            tint(t, ink)
+        self.state.set_text(feed.status.upper() if feed.status == "Live" else feed.status)
+        self.next.set_text("Next #" + str(feed.height + 1) if feed.height is not None else "")
+        self.next.align(lv.ALIGN.TOP_RIGHT, -342, 113)
+        if feed.projection is None:
+            self.detail.set_text(
+                "Waiting for block data"
+                if feed.status == "Connecting"
+                else "Next block unavailable"
+            )
+            count, size, fee = 0, 0, 0
+        else:
+            count, size, fee = feed.projection
+            rate = ("%.1f" % fee).rstrip("0").rstrip(".")
+            self.detail.set_text("Est. %d tx    /    %s sat/vB median" % (count, rate))
+        # Rounded fee and transaction text can change without a visible size change.
+        if same_projection:
+            return
+        self.flash = (col & 0xFEFEFE) // 2 + (white & 0xFEFEFE) // 2
+        self.palette = [shade(col, level) for level in (30, 43, 57, 72, 85, 100)] + [self.flash]
+        paint(self.grid, shade(col, 7))
+        # Rebuild on data changes, then reuse the same LVGL objects while moving.
+        previous = set(self.layout)
+        self.layout = list(mosaic(feed.height or 0, size, count))
+        self.arrivals = set()
+        while len(self.tiles) < len(self.layout):
+            self.tiles.append(box(self.grid, 0, 0, 1, 1, BG, 2))
+        for i, tile in enumerate(self.tiles):
+            show(tile, i < len(self.layout))
+            if i < len(self.layout):
+                x, y, w, k = self.layout[i]
+                if new_block or self.layout[i] not in previous:
+                    self.arrivals.add(i)
+                    show(tile, False)
+                tile.set_pos(x * self.cell + 1, y * self.cell + 1)
+                tile.set_size(w * self.cell - 2, w * self.cell - 2)
+                paint(tile, self.palette[k])
+        self.frame = -32 if new_block else (-12 if self.arrivals else max(self.frame, 0))
+        self.drop_frames = 32 if new_block else 12
+        self.animate()
+
+    def animate(self):
+        # A rolling wave of tiles settling into the estimate. No progress timer.
+        if not self.layout:
+            return
+        for i, (x, y, w, k) in enumerate(self.layout):
+            tile = self.tiles[i]
+            if self.frame < 0:
+                if i not in self.arrivals:
+                    continue
+                # The bottom rows arrive first. Ease each tile into its slot.
+                age = self.frame + self.drop_frames
+                if self.drop_frames == 32:
+                    age -= (14 - y - w) + ((x * 5 + k) % 9)
+                else:
+                    age -= (x + k) % 3
+                if 0 <= age <= 9:
+                    show(tile, True)
+                    tile.set_y(y * self.cell + 1 - (9 - age) ** 2 * 2)
+                continue
+            phase = (self.frame - 3 * x - 2 * (14 - y - w) - k) % 72
+            if phase > 12:
+                continue
+            amount = (0, 1, 2, 4, 6, 8, 7, 5, 4, 3, 2, 1, 0)[phase]
+            # Animate inside each cell so adjacent transactions stay distinct.
+            pad = (amount * w + 3) // 4
+            tile.set_pos(x * self.cell + 1 + pad, y * self.cell + 1)
+            tile.set_size(w * self.cell - 2 - 2 * pad, w * self.cell - 2 - 2 * pad)
+            paint(tile, self.palette[min(6, k + amount // 2)])
+        self.frame += 1
+        if self.frame == 72:
+            self.frame = 0
+
+
 class PiggyClock(Activity):
     def onCreate(self):
         self.prefs = SharedPreferences(APP)
@@ -268,24 +451,24 @@ class PiggyClock(Activity):
         s.remove_flag(lv.obj.FLAG.SCROLLABLE)
         self.main = box(s, 0, 0, 800, 480, BG)
         self.day = label(self.main, 34, 40, "", 24)
-        self.alarm = button(self.main, 495, 26, 274, "", self.alarm_button)
         self.display = Display(self.main)
         self.suffix = label(self.main, 681, 165, "", 28)
-        self.home = button(self.main, 30, 397, 140, lv.SYMBOL.HOME + "  Home", self.exit, h=62)
-        self.dim = button(self.main, 184, 397, 157, "", self.toggle_dim, h=62)
-        self.piggy = button(self.main, 355, 397, 222, "Lightning Piggy", self.open_piggy, 18, h=62)
-        self.piggy[1].align(lv.ALIGN.LEFT_MID, 55, 0)
+        self.feed = BlockFeed(APP)
+        self.block_face = None
+        self.motion = None
+        self.alarm = button(self.main, 495, 26, 274, "", self.alarm_button)
         try:
             lv.lodepng_init()
         except AttributeError:
             pass
-        self.pig_icon = lv.image(self.piggy[0])
-        self.pig_icon.set_src("M:apps/" + APP + "/res/lightning-piggy.png")
-        self.pig_icon.align(lv.ALIGN.CENTER, -77, 0)
-        self.pig_icon.remove_flag(lv.obj.FLAG.CLICKABLE)
-        self.settings = button(
-            self.main, 591, 397, 179, lv.SYMBOL.SETTINGS + "  Settings", self.open_settings, h=62
-        )
+        self.shortcuts = []
+        for i, callback in enumerate(
+            (self.toggle_mode, self.toggle_dim, self.open_piggy, self.open_settings)
+        ):
+            face = button(self.main, 30 + 188 * i, 397, 176, "", callback, h=62)[0]
+            icon = lv.image(face)
+            icon.remove_flag(lv.obj.FLAG.CLICKABLE)
+            self.shortcuts.append((face, icon))
         self.make_settings(s)
         self.make_alert(s)
         self.refresh_style()
@@ -312,7 +495,8 @@ class PiggyClock(Activity):
         button(p, 206, 214, 56, "-", lambda e: self.step("volume", -10), 28, repeat=True)
         self.vol = label(p, 267, 229, "")
         button(p, 349, 214, 56, "+", lambda e: self.step("volume", 10), 28, repeat=True)
-        self.format = button(p, 459, 214, 309, "", lambda e: self.flip("twelve"))
+        self.format = button(p, 441, 214, 137, "", lambda e: self.flip("twelve"), 18)
+        self.mode = button(p, 592, 214, 176, "", lambda e: self.flip("blocks"), 18)
         label(p, 32, 278, "LED COLOUR", 16, GREY)
         self.swatches = []
         for i, (name, col) in enumerate(COLOURS):
@@ -341,7 +525,20 @@ class PiggyClock(Activity):
         colour = COLOURS[self.cfg["colour"]][1]
         tint(self.day, shade(colour, 39 if dim else 100))
         tint(self.suffix, shade(colour, 39 if dim else 100))
-        for face, t in (self.home, self.settings, self.dim, self.piggy, self.alarm):
+        icons = (
+            "clock" if self.cfg["blocks"] else "box",
+            "eye" if dim else "eye-off",
+            "lightning-piggy",
+            "settings",
+        )
+        for (face, icon), name in zip(self.shortcuts, icons):
+            icon.set_src("M:apps/" + APP + "/res/" + name + ".png")
+            icon.center()
+            if name != "lightning-piggy":
+                icon.set_style_image_recolor(lv.color_hex(colour), 0)
+                icon.set_style_image_recolor_opa(lv.OPA.COVER, 0)
+            icon.set_style_opa(92 if dim else 255, 0)
+        for face, _ in self.shortcuts + [self.alarm]:
             face.set_style_border_width(1, 0)
             face.set_style_border_color(lv.color_hex(shade(colour, 24 if dim else 56)), 0)
             face.set_style_radius(14, 0)
@@ -349,11 +546,7 @@ class PiggyClock(Activity):
                 lv.color_hex(shade(colour, 26 if dim else 43)), lv.STATE.PRESSED
             )
             paint(face, shade(colour, 3 if dim else 8))
-            tint(t, shade(colour, 42 if dim else 100))
-        self.pig_icon.set_style_opa(92 if dim else 255, 0)
-        caption(
-            self.dim, lv.SYMBOL.EYE_OPEN + "  Brighten" if dim else lv.SYMBOL.EYE_CLOSE + "  Dim"
-        )
+        tint(self.alarm[1], shade(colour, 42 if dim else 100))
         self.last_time = None
         self.refresh_alarm()
 
@@ -373,6 +566,13 @@ class PiggyClock(Activity):
         if active:
             col = COLOURS[c["colour"]][1]
             tint(self.alarm[1], shade(col, 39 if c["dim"] and self.ring_at is None else 100))
+
+    def toggle_mode(self, event):
+        if self.ring_at is None and self.draft is None:
+            self.cfg["blocks"] ^= 1
+            self.prefs.edit().put_int("blocks", self.cfg["blocks"]).commit()
+            self.refresh_style()
+            self.tick(None)
 
     def toggle_dim(self, event):
         if self.ring_at is None:
@@ -405,6 +605,9 @@ class PiggyClock(Activity):
         self.ampm.set_text(suffix)
         self.vol.set_text("%d%%" % c["volume"])
         caption(self.zone_button, "Zone: " + ZONES[c["zone"]])
+        caption(self.mode, "Blockclock" if c["blocks"] else "Classic")
+        paint(self.mode[0], col if c["blocks"] else PANEL)
+        tint(self.mode[1], BG if c["blocks"] else TEXT)
         caption(self.enable, "On" if c["enabled"] else "Off")
         caption(self.format, "12 hour" if c["twelve"] else "24 hour")
         paint(self.enable[0], col if c["enabled"] else PANEL)
@@ -419,7 +622,11 @@ class PiggyClock(Activity):
             active = i == c["sound"]
             paint(btn[0], col if active else PANEL)
             tint(btn[1], BG if active else TEXT)
-        self.note.set_text("Keep Piggy Clock open for the alarm to ring.")
+        self.note.set_text(
+            "Blockclock uses mempool.space. Keep the clock open for alarms."
+            if c["blocks"]
+            else "Keep Piggy Clock open for the alarm to ring."
+        )
 
     def select_sound(self, index):
         if self.draft is None or self.ring_at is not None:
@@ -572,6 +779,16 @@ class PiggyClock(Activity):
                 self.refresh_alarm()
             return False
 
+    def animate(self, timer):
+        if self.block_face and self.draft is None and self.ring_at is None:
+            self.block_face.animate()
+
+    def stop_blocks(self):
+        self.feed.stop()
+        if self.motion:
+            self.motion.delete()
+            self.motion = None
+
     def tick(self, timer):
         ticks = time.ticks_ms()
         now = self.local_now(ticks) if TimeZone.time_is_set() else None
@@ -594,6 +811,27 @@ class PiggyClock(Activity):
                 self.stop_sound()
                 self.play()
                 self.next_sound = time.ticks_add(ticks, 5000)
+        if c["blocks"] and self.ring_at is None:
+            if self.block_face is None:
+                self.block_face = BlockFace(self.main)
+                self.alarm[0].move_foreground()
+            show(self.block_face.panel, True)
+            if self.draft is None:
+                if now:
+                    self.feed.poll(ticks)
+                if self.motion is None and self.timer is not None:
+                    self.motion = lv.timer_create(self.animate, 70, None)
+                self.block_face.update(self.feed, now, c)
+                self.last_time = now
+            return
+        if self.block_face is not None:
+            show(self.block_face.panel, False)
+            if (
+                self.motion is not None
+                or self.feed.next_poll is not None
+                or self.feed.task is not None
+            ):
+                self.stop_blocks()
         if now == self.last_time and now is not None:
             return
         colour = COLOURS[c["colour"]][1]
@@ -617,14 +855,15 @@ class PiggyClock(Activity):
     def onResume(self, screen):
         super().onResume(screen)
         self.zone_checked = None
-        self.tick(None)
         self.timer = lv.timer_create(self.tick, 400, None)
+        self.tick(None)
 
     def onPause(self, screen):
         if self.timer:
             self.timer.delete()
             self.timer = None
         self.dismiss(None)
+        self.stop_blocks()
         super().onPause(screen)
 
     def onBackPressed(self, screen):

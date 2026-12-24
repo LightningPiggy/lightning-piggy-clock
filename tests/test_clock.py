@@ -46,6 +46,7 @@ class Prefs(dict):
 
 
 class ClockTest(unittest.TestCase):
+    @patch("piggy_blocks.time", pc.time)
     def test_blockclock_both_modes_and_alarm(self):
         self.c.feed.poll = Mock()
         self.c.onResume(None)
@@ -80,6 +81,48 @@ class ClockTest(unittest.TestCase):
         self.assertIsNone(self.c.motion)
         self.c.onPause(None)
 
+    def test_blockclock_quick_return(self):
+        def start(coro):
+            coro.close()
+            return Mock()
+
+        with (
+            patch("piggy_blocks.time", pc.time),
+            patch.object(mpos.TaskManager, "create_task", side_effect=start),
+        ):
+            self.c.onResume(None)
+            self.c.toggle_mode(None)
+            feed = self.c.feed
+            feed.apply_message(
+                {
+                    "blocks": [{"height": 999999}],
+                    "mempool-blocks": [{"nTx": 1200, "blockVSize": 996000, "medianFee": 1.2}],
+                }
+            )
+            self.c.tick(None)
+            face = self.c.block_face
+            layout = face.layout
+            self.c.toggle_mode(None)
+            self.assertIsNone(feed.task)
+            pc.time.ticks_ms.return_value = 1000
+            self.c.toggle_mode(None)
+            self.assertEqual(feed.status, "Updating")
+            self.assertIs(face.layout, layout)
+            self.assertEqual(feed.projection, (1200, 996000, 1.2))
+            self.c.toggle_mode(None)
+            pc.time.ticks_ms.return_value = 31000
+            self.c.toggle_mode(None)
+            self.assertIsNone(feed.projection)
+            self.assertFalse(face.layout)
+            face.detail.set_text.assert_called_with("Updating next block")
+            feed.apply_message({"block": {"height": 1000000}})
+            self.c.tick(None)
+            face.detail.set_text.assert_called_with("Updating next block")
+            feed.unavailable()
+            self.c.tick(None)
+            face.detail.set_text.assert_called_with("No estimate yet. Retrying")
+            self.c.onPause(None)
+
     def test_blockclock_offline_and_unsynced(self):
         mpos.TimeZone.time_is_set.return_value = False
         self.c.feed.poll = Mock()
@@ -91,6 +134,9 @@ class ClockTest(unittest.TestCase):
 
     def setUp(self):
         mpos.reset_mock()
+        display = pc.lv.display_get_default.return_value
+        display.get_horizontal_resolution.return_value = 800
+        display.get_vertical_resolution.return_value = 480
         pc.lv.label.side_effect = lambda *args: Mock()
         self.prefs = Prefs()
         mpos.SharedPreferences.return_value = self.prefs
@@ -99,6 +145,52 @@ class ClockTest(unittest.TestCase):
         pc.time.ticks_ms.return_value = 0
         self.c = pc.PiggyClock()
         self.c.onCreate()
+
+    def test_landscape_scaling(self):
+        screen = Mock()
+        self.assertEqual(pc.clock_canvas(screen, 800, 480), (screen, False))
+        for w, h, x, y, scale in (
+            (1024, 600, 12, 0, 320),
+            (1280, 720, 40, 0, 384),
+            (1280, 800, 1, 17, 409),
+            (1920, 1080, 60, 0, 576),
+        ):
+            with self.subTest(w=w, h=h), patch.object(pc, "box") as box:
+                canvas, circular = pc.clock_canvas(screen, w, h)
+                self.assertFalse(circular)
+                box.assert_called_once_with(screen, x, y, 800, 480, pc.BG)
+                canvas.set_style_transform_scale.assert_called_once_with(scale, 0)
+                canvas.set_style_transform_pivot_x.assert_called_once_with(0, 0)
+                canvas.set_style_transform_pivot_y.assert_called_once_with(0, 0)
+
+    def test_round_layout(self):
+        for size in (720, 800):
+            with self.subTest(size=size):
+                display = pc.lv.display_get_default.return_value
+                display.get_horizontal_resolution.return_value = size
+                display.get_vertical_resolution.return_value = size
+                self.prefs.clear()
+                c = pc.PiggyClock()
+                c.onCreate()
+                self.assertTrue(c.circular)
+                c.feed.poll = Mock()
+                c.toggle_mode(None)
+                self.assertEqual(c.block_face.cell, 17)
+                c.feed.height = 1000000
+                c.tick(None)
+                self.assertEqual(c.block_face.style[2], 54)
+                c.open_settings(None)
+                c.step("minute", 1)
+                c.flip("twelve")
+                c.save(None)
+                self.assertTrue(c.cfg["twelve"])
+                self.assertEqual(c.cfg["minute"], 1)
+                c.start_ring(0)
+                c.snooze_alarm(None)
+                self.assertIsNotNone(c.snooze)
+                c.dismiss(None)
+                self.assertIsNone(c.snooze)
+                c.onPause(None)
 
     def test_wifi_zone(self):
         rules = Mock()

@@ -82,6 +82,7 @@ class ReleaseTests(unittest.TestCase):
             ("docs/images/piglet-dim.png", (320, 240)),
             ("docs/images/piglet-million.png", (320, 240)),
             ("docs/images/settings.png", (800, 480)),
+            ("docs/images/display-layouts.png", (1200, 953)),
             ("docs/images/alarm.png", (800, 480)),
         ):
             data = (ROOT / file).read_bytes()
@@ -89,6 +90,27 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(struct.unpack(">II", data[16:24]), size)
             if file == "app/res/lightning-piggy.png":
                 self.assertEqual(data[25], 6)  # PNG truecolour with alpha
+
+    def test_display_gallery(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        images = set(re.findall(r"!\[[^\]]*\]\(([^)]+)\)", readme))
+        for view in ("classic", "blockclock", "settings", "alarm"):
+            self.assertIn(f"docs/images/nodie-orb/{view}.png", images)
+            for width, height in (
+                (720, 720),
+                (800, 800),
+                (800, 480),
+                (1024, 600),
+                (1280, 720),
+                (1280, 800),
+                (1920, 1080),
+            ):
+                path = f"docs/images/screens/{width}x{height}-{view}.png"
+                self.assertIn(path, images)
+                with (ROOT / path).open("rb") as png:
+                    self.assertEqual(
+                        struct.unpack(">II", png.read(24)[16:24]), (width, height), path
+                    )
 
     def test_banner_uses_fixed_shapes(self):
         svg = (ROOT / "docs/images/logo.svg").read_text(encoding="utf-8")

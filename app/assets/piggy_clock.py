@@ -1,4 +1,4 @@
-"""Piggy Clock. A foreground bedside clock for the 800 x 480 Waveshare P4."""
+"""Piggy Clock. A foreground bedside clock for landscape and round touchscreens."""
 
 import time
 import os
@@ -155,16 +155,23 @@ def descriptor(w, h, buf):
 
 
 class Display:
-    def __init__(self, parent):
+    def __init__(self, parent, circular=False):
+        self.circular = circular
         self.cache = {}
         self.theme = None
         self.images = []
         self.last = [None] * 6
-        for x, y in ((18, 102), (165, 102), (354, 102), (501, 102), (658, 250), (720, 250)):
+        if circular:
+            positions = ((46, 194), (193, 194), (382, 194), (529, 194), (367, 463), (417, 463))
+            dots = ((353, 258), (345, 365))
+        else:
+            positions = ((18, 102), (165, 102), (354, 102), (501, 102), (658, 250), (720, 250))
+            dots = ((324, 166), (316, 273))
+        for x, y in positions:
             im = lv.image(parent)
             im.set_pos(x, y)
             self.images.append(im)
-        self.dots = [box(parent, 324, 166, 22, 22, BG, 11), box(parent, 316, 273, 22, 22, BG, 11)]
+        self.dots = [box(parent, x, y, 22, 22, BG, 11) for x, y in dots]
 
     def show(self, digits, colour, dim):
         if self.theme != (colour, dim):
@@ -180,7 +187,8 @@ class Display:
                 continue
             key = (n, i >= 4)
             if key not in self.cache:
-                w, h, buf = digit_buffer(n, i >= 4, colour, dim)
+                geometry = (46, 77, 4, 4, 4) if self.circular and i >= 4 else None
+                w, h, buf = digit_buffer(n, i >= 4, colour, dim, geometry)
                 desc = descriptor(w, h, buf)
                 self.cache[key] = (desc, buf)
             self.images[i].set_src(self.cache[key][0])
@@ -258,13 +266,17 @@ def daily_key(now, settings):
 class BlockFace:
     """The height is confirmed. Only the coloured block is a projection."""
 
-    def __init__(self, parent):
-        self.panel = box(parent, 0, 0, 800, 380, BG)
+    def __init__(self, parent, circular=False):
+        self.circular = circular
+        self.panel = (
+            box(parent, 0, 0, 720, 555, BG) if circular else box(parent, 0, 0, 800, 380, BG)
+        )
         p = self.panel
         self.time_digits = [lv.image(p) for _ in range(4)]
+        dx, dy = (128, 85) if circular else (0, 0)
         for im, x in zip(self.time_digits, (30, 65, 112, 147)):
-            im.set_pos(x, 21)
-        self.time_dots = [box(p, 103, y, 6, 6, BG, 3) for y in (39, 60)]
+            im.set_pos(x + dx, 21 + dy)
+        self.time_dots = [box(p, 103 + dx, y + dy, 6, 6, BG, 3) for y in (39, 60)]
         self.minute_key = None
         self.time_cache = {}
         self.period = label(p, 187, 54, "", 16)
@@ -277,9 +289,16 @@ class BlockFace:
         self.cache = {}
         self.last = self.style = None
         self.tiles = []
-        self.cell = 19
+        if circular:
+            self.period.set_pos(313, 140)
+            self.date.align(lv.ALIGN.TOP_MID, 0, 62)
+            self.title.set_pos(75, 239)
+            self.state.set_pos(231, 241)
+            self.detail.align(lv.ALIGN.TOP_MID, 0, 502)
+        self.cell = 17 if circular else 19
         side = 14 * self.cell
-        self.grid = box(p, 499, 98, side, side, BG, 4)
+        x, y = (439, 241) if circular else (499, 98)
+        self.grid = box(p, x, y, side, side, BG, 4)
         self.frame = 0
         self.layout = []
         self.key = None
@@ -289,7 +308,12 @@ class BlockFace:
             return
         self.last = value, col, dim
         digits = str(value) if value is not None else "------"
-        step = 62 if len(digits) == 7 else 72
+        if self.circular:
+            step = 54 if len(digits) == 7 else 63
+            x, y, geometry = 36, 311, (step - 1, 135, 6, 7, 4)
+        else:
+            step = 62 if len(digits) == 7 else 72
+            x, y, geometry = 29, 152, (step - 1, 145, 6, 8, 4)
         theme = (col, dim, step)
         if self.style != theme:
             self.style = theme
@@ -302,9 +326,9 @@ class BlockFace:
                 continue
             n = 10 if digits[j] == "-" else int(digits[j])
             if n not in self.cache:
-                w, h, buf = digit_buffer(n, True, col, dim, (step - 1, 145, 6, 8, 4))
+                w, h, buf = digit_buffer(n, True, col, dim, geometry)
                 self.cache[n] = descriptor(w, h, buf), buf
-            im.set_pos(29 + j * step, 152)
+            im.set_pos(x + j * step, y)
             im.set_src(self.cache[n][0])
 
     def update(self, feed, now, c):
@@ -360,13 +384,18 @@ class BlockFace:
             tint(t, ink)
         self.state.set_text(feed.status.upper() if feed.status == "Live" else feed.status)
         self.next.set_text("Next #" + str(feed.height + 1) if feed.height is not None else "")
-        self.next.align(lv.ALIGN.TOP_RIGHT, -342, 113)
+        if self.circular:
+            self.next.align(lv.ALIGN.TOP_RIGHT, -305, 279)
+        else:
+            self.next.align(lv.ALIGN.TOP_RIGHT, -342, 113)
         if feed.projection is None:
-            self.detail.set_text(
-                "Waiting for block data"
-                if feed.status == "Connecting"
-                else "Next block unavailable"
-            )
+            if feed.status == "Connecting":
+                detail = "Waiting for block data"
+            elif feed.status in ("Offline", "Last known"):
+                detail = "No estimate yet. Retrying"
+            else:
+                detail = "Updating next block"
+            self.detail.set_text(detail)
             count, size, fee = 0, 0, 0
         else:
             count, size, fee = feed.projection
@@ -431,6 +460,25 @@ class BlockFace:
             self.frame = 0
 
 
+def clock_canvas(screen, width, height):
+    """Fit the reference layout into the display, with a circular safe area on P4 rounds."""
+    if width == height and width in (720, 800):
+        pad = (width - 720) // 2
+        return box(screen, pad, pad, 720, 720, BG), True
+    if width >= 800 and height >= 480 and (width, height) != (800, 480):
+        # LVGL uses 256 for 1:1. Transform the common parent so touch coordinates
+        # and rendered pixels use the same origin and scale in every view.
+        scale = min(width * 256 // 800, height * 256 // 480)
+        x = (width - 800 * scale // 256) // 2
+        y = (height - 480 * scale // 256) // 2
+        canvas = box(screen, x, y, 800, 480, BG)
+        canvas.set_style_transform_pivot_x(0, 0)
+        canvas.set_style_transform_pivot_y(0, 0)
+        canvas.set_style_transform_scale(scale, 0)
+        return canvas, False
+    return screen, False
+
+
 class PiggyClock(Activity):
     def onCreate(self):
         self.prefs = SharedPreferences(APP)
@@ -449,14 +497,26 @@ class PiggyClock(Activity):
         s.set_style_border_width(0, 0)
         paint(s, BG)
         s.remove_flag(lv.obj.FLAG.SCROLLABLE)
-        self.main = box(s, 0, 0, 800, 480, BG)
+        display = lv.display_get_default()
+        canvas, self.circular = clock_canvas(
+            s, display.get_horizontal_resolution(), display.get_vertical_resolution()
+        )
+        if self.circular:
+            self.main = box(canvas, 0, 0, 720, 720, BG)
+        else:
+            self.main = box(canvas, 0, 0, 800, 480, BG)
         self.day = label(self.main, 34, 40, "", 24)
-        self.display = Display(self.main)
+        self.display = Display(self.main, self.circular)
         self.suffix = label(self.main, 681, 165, "", 28)
         self.feed = BlockFeed(APP)
         self.block_face = None
         self.motion = None
-        self.alarm = button(self.main, 495, 26, 274, "", self.alarm_button)
+        if self.circular:
+            self.day.align(lv.ALIGN.TOP_MID, 0, 68)
+            self.suffix.set_pos(264, 481)
+            self.alarm = button(self.main, 255, 123, 210, "", self.alarm_button, 18)
+        else:
+            self.alarm = button(self.main, 495, 26, 274, "", self.alarm_button)
         try:
             lv.lodepng_init()
         except AttributeError:
@@ -465,12 +525,18 @@ class PiggyClock(Activity):
         for i, callback in enumerate(
             (self.toggle_mode, self.toggle_dim, self.open_piggy, self.open_settings)
         ):
-            face = button(self.main, 30 + 188 * i, 397, 176, "", callback, h=62)[0]
+            if self.circular:
+                face = button(self.main, 150 + 108 * i, 567, 96, "", callback, h=64)[0]
+            else:
+                face = button(self.main, 30 + 188 * i, 397, 176, "", callback, h=62)[0]
             icon = lv.image(face)
             icon.remove_flag(lv.obj.FLAG.CLICKABLE)
             self.shortcuts.append((face, icon))
-        self.make_settings(s)
-        self.make_alert(s)
+        if self.circular:
+            self.make_round_settings(canvas)
+        else:
+            self.make_settings(canvas)
+        self.make_alert(canvas)
         self.refresh_style()
         self.setContentView(s)
 
@@ -498,26 +564,69 @@ class PiggyClock(Activity):
         self.format = button(p, 441, 214, 137, "", lambda e: self.flip("twelve"), 18)
         self.mode = button(p, 592, 214, 176, "", lambda e: self.flip("blocks"), 18)
         label(p, 32, 278, "LED COLOUR", 16, GREY)
-        self.swatches = []
-        for i, (name, col) in enumerate(COLOURS):
-            btn = button(p, 32 + 150 * i, 302, 136, name, lambda e, idx=i: self.choose(idx), 18, 48)
-            self.swatches.append(btn)
+        self.make_choices(p, (32, 302, 150, 136), (32, 385, 187, 175))
         label(p, 32, 361, "ALARM SOUND", 16, GREY)
         label(p, 186, 361, "Tap to preview", 16, GREY)
-        self.sounds = []
-        for i, (name, filename) in enumerate(SOUNDS):
-            btn = button(
-                p, 32 + 187 * i, 385, 175, name, lambda e, idx=i: self.select_sound(idx), 18, 48
-            )
-            self.sounds.append(btn)
         self.note = label(p, 32, 445, "", 16, GREY)
         show(p, False)
 
+    def make_round_settings(self, s):
+        p = self.panel = box(s, 0, 0, 720, 720, BG)
+
+        def heading(text, y):
+            label(p, 0, 0, text, 16, GREY).align(lv.ALIGN.TOP_MID, 0, y)
+
+        label(p, 0, 0, "Clock settings", 28).align(lv.ALIGN.TOP_MID, 0, 53)
+        self.zone_button = button(p, 135, 106, 250, "", self.next_zone, 18)
+        self.format = button(p, 397, 106, 174, "", lambda e: self.flip("twelve"), 18)
+        heading("DAILY ALARM", 178)
+        self.enable = button(p, 81, 207, 104, "", lambda e: self.flip("enabled"))
+        self.fields = {}
+        for x, key in ((204, "hour"), (406, "minute")):
+            button(p, x, 207, 54, "-", lambda e, k=key: self.step(k, -1), 28, repeat=True)
+            self.fields[key] = label(p, x + 72, 215, "", 28)
+            button(p, x + 128, 207, 54, "+", lambda e, k=key: self.step(k, 1), 28, repeat=True)
+        self.ampm = label(p, 600, 222, "", 20)
+        label(p, 53, 298, "Alarm volume", 18, GREY)
+        button(p, 204, 283, 55, "-", lambda e: self.step("volume", -10), 28, repeat=True)
+        self.vol = label(p, 272, 298, "")
+        button(p, 348, 283, 55, "+", lambda e: self.step("volume", 10), 28, repeat=True)
+        self.mode = button(p, 430, 283, 233, "", lambda e: self.flip("blocks"), 18)
+        heading("LED COLOUR", 354)
+        heading("ALARM SOUND", 450)
+        self.make_choices(p, (52, 383, 125, 115), (88, 478, 139, 128))
+        self.note = label(p, 0, 0, "", 16, GREY)
+        self.note.set_width(440)
+        self.note.set_style_text_align(lv.TEXT_ALIGN.CENTER, 0)
+        self.note.align(lv.ALIGN.TOP_MID, 0, 536)
+        button(p, 207, 586, 144, "Cancel", self.cancel)
+        self.save_btn = button(p, 369, 586, 144, "Save", self.save)
+        show(p, False)
+
+    def make_choices(self, p, colours, sounds):
+        x, y, step, width = colours
+        self.swatches = []
+        for i, (name, col) in enumerate(COLOURS):
+            btn = button(p, x + step * i, y, width, name, lambda e, idx=i: self.choose(idx), 18, 48)
+            self.swatches.append(btn)
+        x, y, step, width = sounds
+        self.sounds = []
+        for i, (name, filename) in enumerate(SOUNDS):
+            btn = button(
+                p, x + step * i, y, width, name, lambda e, idx=i: self.select_sound(idx), 18, 48
+            )
+            self.sounds.append(btn)
+
     def make_alert(self, s):
         # Keep the live digits visible above the large snooze and dismiss buttons.
-        p = self.alert = box(s, 0, 367, 800, 113, BG)
-        self.later = button(p, 32, 17, 352, "Snooze 5 min", self.snooze_alarm, 28, 78)
-        self.stop_btn = button(p, 416, 17, 352, "Dismiss", self.dismiss, 28, 78)
+        if self.circular:
+            p = self.alert = box(s, 0, 548, 720, 116, BG)
+            self.later = button(p, 148, 13, 204, "Snooze 5 min", self.snooze_alarm, 20, 68)
+            self.stop_btn = button(p, 368, 13, 204, "Dismiss", self.dismiss, 20, 68)
+        else:
+            p = self.alert = box(s, 0, 367, 800, 113, BG)
+            self.later = button(p, 32, 17, 352, "Snooze 5 min", self.snooze_alarm, 28, 78)
+            self.stop_btn = button(p, 416, 17, 352, "Dismiss", self.dismiss, 28, 78)
         show(p, False)
 
     def refresh_style(self):
@@ -562,6 +671,11 @@ class PiggyClock(Activity):
             text = "Alarm off"
         else:
             text = "Daily  %02d:%02d %s" % (h, c["minute"], suffix)
+        if self.circular:
+            if c["blocks"] and self.ring_at is None:
+                self.alarm[0].set_pos(357, 110)
+            else:
+                self.alarm[0].set_pos(255, 123)
         caption(self.alarm, lv.SYMBOL.BELL + "  " + text.strip())
         if active:
             col = COLOURS[c["colour"]][1]
@@ -813,7 +927,7 @@ class PiggyClock(Activity):
                 self.next_sound = time.ticks_add(ticks, 5000)
         if c["blocks"] and self.ring_at is None:
             if self.block_face is None:
-                self.block_face = BlockFace(self.main)
+                self.block_face = BlockFace(self.main, self.circular)
                 self.alarm[0].move_foreground()
             show(self.block_face.panel, True)
             if self.draft is None:
@@ -845,9 +959,10 @@ class PiggyClock(Activity):
             digits = (h // 10, h % 10, minute // 10, minute % 10, second // 10, second % 10)
             if not self.last_time or self.last_time[:4] != now[:4]:
                 city = ("   " + ZONES[self.local_zone]) if self.local_zone else ""
-                self.day.set_text(
-                    "%s   %02d %s%s" % (DAYS[now[6]], now[2], MONTHS[now[1] - 1], city)
-                )
+                month = MONTHS[now[1] - 1]
+                if self.circular and city:
+                    month = month[:3]
+                self.day.set_text("%s   %02d %s%s" % (DAYS[now[6]], now[2], month, city))
                 self.suffix.set_text(suffix or "24H")
         self.display.show(digits, colour, c["dim"] and self.ring_at is None)
         self.last_time = now

@@ -73,6 +73,8 @@ class BlockFeed:
         self.status = "Connecting"
         self.task = self.next_poll = None
         self.generation = 0
+        self.projected_at = None
+        self.retry_ms = 5000
 
     def stop(self):
         self.generation += 1
@@ -81,7 +83,6 @@ class BlockFeed:
             self.task = None
         self.next_poll = None
         self.status = "Last known" if self.height is not None else "Connecting"
-        self.projection = None
 
     def unavailable(self):
         self.status = "Last known" if self.height is not None else "Offline"
@@ -90,13 +91,18 @@ class BlockFeed:
     def poll(self, ticks):
         from mpos import TaskManager
 
+        # Returning from Classic can reuse recent tiles without resetting their age.
+        if self.projection is not None and self.projected_at is not None:
+            age = time.ticks_diff(ticks, self.projected_at)
+            if not 0 <= age < REFRESH_MS:
+                self.projection = None
+                self.status = "Updating"
         if self.task is not None or (
             self.next_poll is not None and time.ticks_diff(ticks, self.next_poll) < 0
         ):
             return
         self.next_poll = time.ticks_add(ticks, REFRESH_MS)
-        if self.height is not None:
-            self.status = "Updating"
+        self.status = "Updating" if self.height is not None else "Connecting"
         try:
             self.task = TaskManager.create_task(self.fetch(self.generation))
         except Exception:
@@ -118,8 +124,12 @@ class BlockFeed:
         projected = self.projection if height == self.height else None
         if "mempool-blocks" in message:
             projected = projection_from(message["mempool-blocks"])
+            self.projected_at = time.ticks_ms()
+            self.retry_ms = 5000
+            self.status = "Live"
+        elif projected is None:
+            self.status = "Updating"
         self.height, self.projection = height, projected
-        self.status = "Live"
 
     async def stream(self, ctx, generation):
         import aiohttp
@@ -133,15 +143,23 @@ class BlockFeed:
                 await TaskManager.wait_for(
                     ws.send_str('{"action":"want","data":["blocks","mempool-blocks"]}'), 5
                 )
+                # Even a busy socket can stop delivering estimates.
+                deadline = time.ticks_add(time.ticks_ms(), REFRESH_MS)
                 while generation == self.generation:
-                    message = await TaskManager.wait_for(ws.__anext__(), 30)
+                    remaining = time.ticks_diff(deadline, time.ticks_ms())
+                    if remaining <= 0:
+                        raise OSError("Block estimate timed out")
+                    message = await TaskManager.wait_for(ws.__anext__(), (remaining + 999) // 1000)
                     if generation != self.generation:
                         return
                     if message.type != 1:
                         continue
                     if len(message.data) > 65536:
                         raise ValueError("Oversized block update")
-                    self.apply_message(json.loads(message.data))
+                    data = json.loads(message.data)
+                    self.apply_message(data)
+                    if "mempool-blocks" in data:
+                        deadline = time.ticks_add(self.projected_at, REFRESH_MS)
             finally:
                 await channel.__aexit__(None, None, None)
 
@@ -149,30 +167,41 @@ class BlockFeed:
         from mpos import TaskManager
 
         try:
+            if generation != self.generation:
+                return
             ctx = tls_context(self.app)
             try:
                 await self.stream(ctx, generation)
             except Exception:
                 if generation != self.generation:
                     return
-                self.unavailable()
+                self.status = "Updating" if self.height is not None else "Connecting"
             if generation != self.generation:
                 return
             raw = await TaskManager.wait_for(read_api("/blocks/tip/height", ctx, 32), 12)
             if generation != self.generation:
                 return
-            self.height = height_from(raw)
-            self.status = "Snapshot"
+            height = height_from(raw)
+            if height != self.height:
+                self.projection = None
+            self.height = height
+            self.status = "Updating"
             raw = await TaskManager.wait_for(read_api("/v1/fees/mempool-blocks", ctx, 16384), 12)
             if generation == self.generation:
                 self.projection = projection_from(json.loads(raw))
+                self.projected_at = time.ticks_ms()
+                self.status = "Snapshot"
+                self.retry_ms = 5000
         except Exception:
-            if generation == self.generation and self.status != "Snapshot":
+            if generation == self.generation:
                 self.unavailable()
         finally:
             if generation == self.generation:
                 self.task = None
-                self.next_poll = time.ticks_add(time.ticks_ms(), REFRESH_MS)
+                delay = REFRESH_MS if self.status == "Snapshot" else self.retry_ms
+                self.next_poll = time.ticks_add(time.ticks_ms(), delay)
+                if self.status != "Snapshot":
+                    self.retry_ms = min(REFRESH_MS, 2 * delay)
 
 
 def mosaic(seed, size, count=0):

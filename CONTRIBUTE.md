@@ -19,6 +19,8 @@ python package.py
 
 The Python tests simulate the clock, touchscreen and audio APIs. Cross-compilation checks compatibility with the ESP32-P4. The release package contains Python source and the runtime assets. Keep new runtime files in the explicit list in `package.py` and update the package test alongside it. Follow the [installation guide](README.md) to try a local build.
 
+Rebuild the transparent pink wallet shortcut with `rsvg-convert docs/images/wallet.svg -o app/res/lightning-piggy.png`. Keep the 24 × 24 canvas and the full button tap area.
+
 ## Test a change
 
 - **Display** — check the full clock face and settings at 800 × 480, including 12-hour time and dim mode.

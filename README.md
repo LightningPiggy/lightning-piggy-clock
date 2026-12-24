@@ -58,8 +58,24 @@ The Wi-Fi option remembers one network using a hash stored on the device. It che
 
 A daily alarm in a skipped hour will miss that day. A repeated hour will only trigger it once.
 
+## Piglet preview
+
+Daddy uses a 4.3-inch display. This preview shows how the clock could fit Piglet’s 2-inch display beside it. **The downloadable app currently targets Daddy.** The Piglet layout has been tested in the MicroPythonOS emulator only.
+
+![Daddy and Piglet side by side with pink seven-segment clocks](docs/images/clock-family.png)
+
+At 320 × 240 pixels in landscape, Piglet shows hours and minutes and uses icons for the four shortcuts. Tap the bell or cog to open settings.
+
+| Piglet clock face | Setting the alarm |
+| --- | --- |
+| ![Piglet with the compact clock face](docs/images/piglet-clock.png) | ![Piglet with the alarm controls open](docs/images/piglet-settings.png) |
+
+**Alarm**, **Sound** and **Display** each have their own tab. Save and Cancel stay in the same place on all three.
+
+![Piglet settings tabs for alarm time, sounds and volume, and display options](docs/images/piglet-tabs.png)
+
 ## Development
 
 See [CONTRIBUTE.md](CONTRIBUTE.md) for builds and tests. Please follow [SECURITY.md](SECURITY.md) for private vulnerability reports.
 
-The banner and wallet shortcut adapt assets from [Lightning Piggy Mobile](https://github.com/LightningPiggy/lightning-piggy-mobile). The 3D render uses the Daddy enclosure from [Lightning Piggy Model](https://github.com/BenGWeeks/lightning-piggy-model) with the emulator clock face mapped onto the display. See the [asset licence](docs/asset-licence.txt). Screenshots show the app in the MicroPythonOS desktop emulator.
+The banner and wallet shortcut use assets from [Lightning Piggy Mobile](https://github.com/LightningPiggy/lightning-piggy-mobile). The [wallet shortcut](docs/images/wallet.svg) uses the same [Lucide PiggyBank and Zap paths](https://github.com/LightningPiggy/lightning-piggy-mobile/blob/3bd210fc9cf70ff4372f88ad0777d79b4c739276/scripts/generate-app-icons.sh) as the mobile app, rendered in pink on a transparent background. The 3D renders use the Daddy and Piglet enclosures from [Lightning Piggy Model](https://github.com/BenGWeeks/lightning-piggy-model) with emulator captures mapped onto the displays. See the [asset licence](docs/asset-licence.txt). Screenshots show the app in the MicroPythonOS desktop emulator.

@@ -67,7 +67,7 @@ class ReleaseTests(unittest.TestCase):
             ElementTree.parse(file)
         for file, size in (
             ("app/icon_64x64.png", (64, 64)),
-            ("app/res/lightning-piggy.png", (46, 46)),
+            ("app/res/lightning-piggy.png", (24, 24)),
             ("docs/images/face.png", (800, 480)),
             ("docs/images/settings.png", (800, 480)),
             ("docs/images/alarm.png", (800, 480)),
@@ -75,6 +75,8 @@ class ReleaseTests(unittest.TestCase):
             data = (ROOT / file).read_bytes()
             self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
             self.assertEqual(struct.unpack(">II", data[16:24]), size)
+            if file == "app/res/lightning-piggy.png":
+                self.assertEqual(data[25], 6)  # PNG truecolour with alpha
 
     def test_public_links(self):
         # Only known public hosts belong in docs. The clock has no remote endpoint.

@@ -274,15 +274,14 @@ class PiggyClock(Activity):
         self.home = button(self.main, 30, 397, 140, lv.SYMBOL.HOME + "  Home", self.exit, h=62)
         self.dim = button(self.main, 184, 397, 157, "", self.toggle_dim, h=62)
         self.piggy = button(self.main, 355, 397, 222, "Lightning Piggy", self.open_piggy, 18, h=62)
-        self.piggy[1].align(lv.ALIGN.LEFT_MID, 64, 0)
+        self.piggy[1].align(lv.ALIGN.LEFT_MID, 55, 0)
         try:
             lv.lodepng_init()
         except AttributeError:
             pass
-        self.badge = box(self.piggy[0], 9, 8, 46, 46, BG, 12)
-        self.badge.set_style_clip_corner(True, 0)
-        self.pig_icon = lv.image(self.badge)
+        self.pig_icon = lv.image(self.piggy[0])
         self.pig_icon.set_src("M:apps/" + APP + "/res/lightning-piggy.png")
+        self.pig_icon.align(lv.ALIGN.CENTER, -77, 0)
         self.pig_icon.remove_flag(lv.obj.FLAG.CLICKABLE)
         self.settings = button(
             self.main, 591, 397, 179, lv.SYMBOL.SETTINGS + "  Settings", self.open_settings, h=62

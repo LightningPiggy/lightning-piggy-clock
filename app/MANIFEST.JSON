@@ -4,7 +4,7 @@
   "short_description": "A large LED bedside clock and daily alarm.",
   "long_description": "A seven-segment bedside display with selectable colours, dim mode and four alarm sounds. Keep the clock open for the alarm to ring.",
   "fullname": "com.lightningpiggy.clock",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "category": "utility",
   "activities": [
     {

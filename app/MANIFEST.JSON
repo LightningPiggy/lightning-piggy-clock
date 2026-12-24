@@ -1,0 +1,16 @@
+{
+  "name": "Piggy Clock",
+  "publisher": "Lightning Piggy",
+  "short_description": "A large LED bedside clock and daily alarm.",
+  "long_description": "A seven-segment bedside display with selectable colours, dim mode and four alarm sounds. Keep the clock open for the alarm to ring.",
+  "fullname": "com.lightningpiggy.clock",
+  "version": "1.2.0",
+  "category": "utility",
+  "activities": [
+    {
+      "entrypoint": "assets/piggy_clock.py",
+      "classname": "PiggyClock",
+      "intent_filters": [{"action": "main", "category": "launcher"}]
+    }
+  ]
+}

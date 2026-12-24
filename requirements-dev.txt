@@ -1,0 +1,2 @@
+mpy-cross==1.27.0.post2
+ruff==0.14.10

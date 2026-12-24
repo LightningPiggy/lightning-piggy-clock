@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.mpy
+*.mpk
+*.raw
+*.bak
+*.log
+.env*
+.venv/
+data/
+dist/
+.DS_Store
+.ruff_cache/
+SHA256SUMS

@@ -33,7 +33,7 @@ Tap the **cube** at the bottom left to show Bitcoin block height. Tap the **cloc
 
 The large digits show the latest confirmed Bitcoin height. **Next #** identifies the projected block. The tiles illustrate how full that block might be. They rearrange as the estimate changes. A tile can represent many transactions, and a full grid gives no indication of when the block will be mined. The figures below the height are the estimated transaction count and median fee rate.
 
-Blockclock subscribes to the [mempool.space public stream](https://mempool.space/docs/api/websocket). **Live** means the stream is active. Switching to Classic stops the feed. If you switch back, **Updating** shows the last estimate for up to 30 seconds from when it arrived. A change in height clears the previous estimate immediately. If the stream drops, the clock tries an [HTTPS snapshot](https://mempool.space/docs/api/rest). **Last known** marks a cached height when the estimate is unavailable. The clock retries after 5 seconds and gradually increases the interval to 30 seconds. A successful snapshot restores the 30-second interval. If an alarm rings, the large time and alarm controls take priority.
+Blockclock subscribes to the [mempool.space public stream](https://mempool.space/docs/api/websocket). A gently pulsing pink dot beside **LIVE** means the stream is active. The dot disappears for snapshots and while reconnecting. Switching to Classic stops the feed. If you switch back, **Updating** shows the last estimate for up to 30 seconds from when it arrived. A change in height clears the previous estimate immediately. If the stream drops, the clock tries an [HTTPS snapshot](https://mempool.space/docs/api/rest). **Last known** marks a cached height when the estimate is unavailable. The clock retries after 5 seconds and gradually increases the interval to 30 seconds. A successful snapshot restores the 30-second interval. If an alarm rings, the large time and alarm controls take priority.
 
 ## Set a morning alarm
 
@@ -179,7 +179,7 @@ Daddy uses a 4.3-inch display. This preview shows how the clock could fit Piglet
 
 ### Two faces on the 2-inch screen
 
-Piglet keeps the alarm in the top right and the same four shortcuts along the bottom. The smaller clock omits seconds to leave room for the height and a 126 × 126 pixel grid. The date sits directly above the feed status.
+Piglet keeps the alarm in the top right and the same four shortcuts along the bottom. The smaller clock omits seconds to leave room for the height and a 126 × 126 pixel grid. The live indicator sits between the height label and the next block number.
 
 | Classic | Blockclock |
 | --- | --- |

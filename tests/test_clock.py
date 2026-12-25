@@ -81,6 +81,62 @@ class ClockTest(unittest.TestCase):
         self.assertIsNone(self.c.motion)
         self.c.onPause(None)
 
+    def test_live_indicator_and_shared_caption_baseline(self):
+        cfg = dict(self.c.cfg, colour=2, dim=0)
+        feed = types.SimpleNamespace(height=999999, projection=(125, 950000, 2), status="Live")
+        for circular in (False, True):
+            with patch.object(pc, "label", side_effect=lambda *a: Mock()) as labels:
+                face = pc.BlockFace(Mock(), circular)
+            title, status, upcoming = [call.args for call in labels.call_args_list[2:5]]
+            self.assertEqual(title[4], 18)
+            for caption in (status, upcoming):
+                self.assertEqual((caption[2], caption[4]), (title[2], title[4]))
+            # The centre of the pink indicator tracks the visible capitals.
+            face.dot.set_pos.assert_any_call(face.status_x, title[2] + 7)
+            face.dot.set_size.assert_any_call(9, 9)
+            face.dot = Mock()  # LVGL stubs otherwise reuse one object for all boxes.
+            feed.status = "Live"
+            face.update(feed, None, cfg)
+            face.next.align.assert_called_with(
+                pc.lv.ALIGN.TOP_RIGHT, -294 if circular else -342, title[2]
+            )
+            face.state.set_pos.assert_called_with(face.status_x + 17, title[2])
+            self.assertTrue(face.live)
+            self.assertEqual(face.dot_colour, 0xFF388A)
+            with patch.object(pc, "paint") as paint:
+                for _ in range(32):
+                    face.animate()
+                colours = [c.args[1] for c in paint.call_args_list if c.args[0] is face.dot]
+                self.assertEqual(len(colours), 32)
+                self.assertEqual(max(colours), 0xFF388A)
+                self.assertEqual(min(colours), pc.shade(0xFF388A, 68))
+            face.update(feed, None, dict(cfg, dim=1))
+            self.assertEqual(face.dot_colour, pc.shade(0xFF388A, 35))
+            for status in ("Snapshot", "Last known", "Updating", "Offline", "Connecting"):
+                feed.status = status
+                face.update(feed, None, cfg)
+                self.assertFalse(face.live)
+                face.dot.add_flag.assert_called_with(pc.lv.obj.FLAG.HIDDEN)
+                before = face.pulse
+                face.animate()
+                self.assertEqual(face.pulse, before)
+
+    def test_block_height_has_equal_padding(self):
+        for circular in (False, True):
+            with patch.object(pc, "label", side_effect=lambda *a: Mock()) as labels:
+                face = pc.BlockFace(Mock(), circular)
+            title, _, _, detail = [call.args for call in labels.call_args_list[2:6]]
+            face.symbols = [Mock() for _ in range(7)]
+            for height in (981462, 1000000):
+                face.draw_height(height, 0xFF388A, False)
+                for symbol in face.symbols[: len(str(height))]:
+                    y = symbol.set_pos.call_args.args[1]
+                    # Four transparent rows at each end of the digit bitmap.
+                    above = y + 4 - (title[2] + 18)
+                    below = detail[2] + 2 - (y + (135 if circular else 145) - 4)
+                    self.assertEqual(above, below)
+                    self.assertEqual(above, 49 if circular else 28)
+
     def test_blockclock_quick_return(self):
         def start(coro):
             coro.close()

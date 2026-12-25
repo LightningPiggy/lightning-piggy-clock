@@ -281,10 +281,19 @@ class BlockFace:
         self.time_cache = {}
         self.period = label(p, 187, 54, "", 16)
         self.date = label(p, 246, 40, "", 20)
-        self.title = label(p, 34, 113, "BLOCK HEIGHT", 18)
-        self.state = label(p, 190, 115, "", 16)
-        self.next = label(p, 0, 0, "", 18)
-        self.detail = label(p, 34, 323, "", 20)
+        # Keep the three captions on one baseline, including on round glass.
+        self.caption_y = 261 if circular else 113
+        self.status_x = 187 if circular else 198
+        self.title = label(p, 32 if circular else 34, self.caption_y, "BLOCK HEIGHT", 18)
+        self.state = label(p, self.status_x, self.caption_y, "", 18)
+        self.next = label(p, 0, self.caption_y, "", 18)
+        # Centre the odd-sized dot on the 13-pixel caps (rows 5 through 17).
+        self.dot = box(p, self.status_x, self.caption_y + 7, 9, 9, BG, 5)
+        self.live = False
+        self.pulse = 0
+        show(self.dot, False)
+        self.detail_y = 502 if circular else 322
+        self.detail = label(p, 34, self.detail_y, "", 20)
         self.symbols = [lv.image(p) for _ in range(7)]
         self.cache = {}
         self.last = self.style = None
@@ -292,9 +301,7 @@ class BlockFace:
         if circular:
             self.period.set_pos(313, 140)
             self.date.align(lv.ALIGN.TOP_MID, 0, 62)
-            self.title.set_pos(75, 239)
-            self.state.set_pos(231, 241)
-            self.detail.align(lv.ALIGN.TOP_MID, 0, 502)
+            self.detail.align(lv.ALIGN.TOP_MID, 0, self.detail_y)
         self.cell = 17 if circular else 19
         side = 14 * self.cell
         x, y = (439, 241) if circular else (499, 98)
@@ -310,10 +317,13 @@ class BlockFace:
         digits = str(value) if value is not None else "------"
         if self.circular:
             step = 54 if len(digits) == 7 else 63
-            x, y, geometry = 36, 311, (step - 1, 135, 6, 7, 4)
+            x, geometry = 36, (step - 1, 135, 6, 7, 4)
         else:
             step = 62 if len(digits) == 7 else 72
-            x, y, geometry = 29, 152, (step - 1, 145, 6, 8, 4)
+            x, geometry = 29, (step - 1, 145, 6, 8, 4)
+        # Centre the digits between the visible caption and fee text.
+        # Montserrat 18 capitals end at +17. The 20px slash begins at +2.
+        y = (self.caption_y + 18 + self.detail_y + 2 - geometry[1]) // 2
         theme = (col, dim, step)
         if self.style != theme:
             self.style = theme
@@ -382,12 +392,20 @@ class BlockFace:
             (self.state, col if feed.status == "Live" else muted),
         ):
             tint(t, ink)
-        self.state.set_text(feed.status.upper() if feed.status == "Live" else feed.status)
-        self.next.set_text("Next #" + str(feed.height + 1) if feed.height is not None else "")
+        self.live = feed.status == "Live"
+        self.dot_colour = shade(COLOURS[0][1], 35 if dim else 100)
+        show(self.dot, self.live)
+        self.state.set_pos(self.status_x + (17 if self.live else 0), self.caption_y)
+        status = "LIVE" if self.live else feed.status
+        # Reserve room for a seven-digit next height on the round face.
         if self.circular:
-            self.next.align(lv.ALIGN.TOP_RIGHT, -305, 279)
-        else:
-            self.next.align(lv.ALIGN.TOP_RIGHT, -342, 113)
+            if status == "Last known":
+                status = "Cached"
+            elif status == "Connecting":
+                status = "Linking"
+        self.state.set_text(status)
+        self.next.set_text("Next #" + str(feed.height + 1) if feed.height is not None else "")
+        self.next.align(lv.ALIGN.TOP_RIGHT, -294 if self.circular else -342, self.caption_y)
         if feed.projection is None:
             if feed.status == "Connecting":
                 detail = "Waiting for block data"
@@ -428,6 +446,11 @@ class BlockFace:
         self.animate()
 
     def animate(self):
+        # A gentle 2.24 s pulse on the existing 70 ms timer. A cached
+        # snapshot is never live, even when it still has animated tiles.
+        if self.live:
+            self.pulse = (self.pulse + 1) % 32
+            paint(self.dot, shade(self.dot_colour, 68 + 2 * abs(16 - self.pulse)))
         # A rolling wave of tiles settling into the estimate. No progress timer.
         if not self.layout:
             return
